@@ -10,8 +10,9 @@ public enum OfferErrorCode {
     UNSUPPORTED_SECTION("OFFER-1008", "Unsupported section provided in request", "This section is not supported"),
     INVALID_SECTION_TYPE("OFFER-1009", "Section type is invalid or mismatched", "Invalid section provided"),
     DUPLICATE_OFFER_CODE("OFFER-1010", "Offer code already exists for the merchant", "This offer code is already in use"),
-    INVALID_REQUEST("OFFER-1011", "Offer code must be null or empty for INSTANT_DISCOUNT offers", "Offer code is not required for instant discount offers");
-
+    INVALID_REQUEST("OFFER-1011", "Offer code must be null or empty for INSTANT_DISCOUNT offers", "Offer code is not required for instant discount offers"),
+    MEDIA_ASSET_CREATION_FAILED("OFFER-1012","",""),
+    OFFER_CODE_GENERATION_FAILED("OFFER-1013","","");
     private final String code;
     private final String message;
     private final String userMessage;

@@ -3,7 +3,7 @@ CREATE TABLE offer_payment_conditions (
     offer_id VARCHAR(64) NOT NULL,
     payment_mode VARCHAR(20) NOT NULL,
     condition_type VARCHAR(50) NOT NULL,
-        condition_value CLOB NOT NULL,
+        condition_value TEXT NOT NULL,
          created_by VARCHAR(128),
              updated_by VARCHAR(128)
         );
@@ -15,7 +15,7 @@ CREATE TABLE offer_payment_conditions (
              rule_type VARCHAR(50) NOT NULL,
                 status VARCHAR(20) NOT NULL,
 
-                rule_value CLOB NOT NULL,
+                rule_value TEXT NOT NULL,
                 start_time TIMESTAMP,
                     end_time TIMESTAMP,
 
@@ -35,3 +35,16 @@ CREATE TABLE offer_payment_conditions (
                               created_by VARCHAR(128),
                             updated_by VARCHAR(128)
                         );
+
+                        CREATE TABLE offer_media_assets (
+                            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                            media_id VARCHAR(64) NOT NULL UNIQUE,
+                            entity_code VARCHAR(64) NOT NULL,
+                            media_type VARCHAR(20) NOT NULL,
+                                media_url VARCHAR(512) NOT NULL,
+                                status VARCHAR(20) NOT NULL,
+                              metadata TEXT,
+                                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                                 created_by VARCHAR(128),
+                                 updated_by VARCHAR(128)   );

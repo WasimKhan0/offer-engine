@@ -1,4 +1,4 @@
-package com.example.freeMock.OfferEngine.DTO.request;
+package com.example.freeMock.OfferEngine.DTO.request.paymentOptions;
 
 
 import com.example.freeMock.OfferEngine.Enums.ConditionType;

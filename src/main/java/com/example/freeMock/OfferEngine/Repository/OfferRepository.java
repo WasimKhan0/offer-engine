@@ -10,6 +10,6 @@ import java.util.Optional;
 public interface OfferRepository extends JpaRepository<Offer, String> {
     Optional<Offer> findByOfferId(String offerId);
     boolean existsByOfferId(String offerId);
-    boolean existsByOfferCode(String offerCode);
+    boolean existsByCode(String code);
 
 }

@@ -29,5 +29,5 @@ public class OfferDao {
         return offerRepository.existsByOfferId(offerId);
     }
 
-    public boolean getByOfferCode(String offerCode){return offerRepository.existsByOfferCode(offerCode);}
+    public boolean getByOfferCode(String code){return offerRepository.existsByCode(code);}
 }

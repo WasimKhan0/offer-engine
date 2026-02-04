@@ -1,79 +1,114 @@
 package com.example.freeMock.OfferEngine.service;
 
-import com.example.freeMock.OfferEngine.DTO.request.CreateBasicDetailsRequest;
-import com.example.freeMock.OfferEngine.DTO.request.OfferRequest;
-import com.example.freeMock.OfferEngine.DTO.request.SaveOfferDraftRequest;
+import com.example.freeMock.OfferEngine.DTO.request.basicDetails.BasicDetailsRequest;
+import com.example.freeMock.OfferEngine.DTO.request.basicDetails.InstantDiscountBasicDetailsRequest;
+import com.example.freeMock.OfferEngine.DTO.request.basicDetails.PromoBasicDetailsRequest;
+import com.example.freeMock.OfferEngine.DTO.request.mediaAssetRequest.MediaResponse;
 import com.example.freeMock.OfferEngine.DTO.response.SaveOfferDraftResponse;
-import com.example.freeMock.OfferEngine.Factory.OfferSectionHandlerFactory;
-import com.example.freeMock.OfferEngine.iFeeEngine.OfferSectionHandler;
+import com.example.freeMock.OfferEngine.Entity.Offer;
+import com.example.freeMock.OfferEngine.Enums.OfferErrorCode;
+import com.example.freeMock.OfferEngine.dao.OfferDao;
+import com.example.freeMock.OfferEngine.exceptions.BusinessException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 
 import javax.transaction.Transactional;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class OfferCreationService {
 
-    private final OfferSectionHandlerFactory handlerFactory;
+    //    private final OfferSectionHandlerFactory handlerFactory;
     private final ObjectMapper objectMapper;
 
-    public SaveOfferDraftResponse saveDraft(
-            SaveOfferDraftRequest request,
-            String user
-    ) throws JsonProcessingException {
-         OfferSectionHandler<?> handler =
-                handlerFactory.getHandler(request.getSection());
+    private final MediaAssetService mediaAssetService;
 
-        Object sectionDto = objectMapper.convertValue(
-                request.getSectionData(),
-                handler.getSectionDataClass()
-        );
+    private final OfferCreationValidator offerValidator;
+    private final OfferBuilderUtil offerBuilderUtil;
+    private final OfferDao offerDao;
 
-        return invokeUpdate(handler, request, sectionDto, user);
-    }
-//“For THIS handler, sectionDto is  <T> guarantee it by construction”
-    @SuppressWarnings("unchecked")
-    private <T> SaveOfferDraftResponse invokeUpdate(
-            OfferSectionHandler<T> handler,
-            SaveOfferDraftRequest request,
-            Object sectionDto,
-            String user
-    ) throws JsonProcessingException {
-        return handler.handleUpdate(request, (T) sectionDto, user);
-    }
 
     @Transactional
-    public SaveOfferDraftResponse createOfferSection(CreateBasicDetailsRequest request, String user) throws JsonProcessingException {
+    public SaveOfferDraftResponse createBasicDetails(BasicDetailsRequest request, String user) throws JsonProcessingException {
 
-        log.info("Creating offer section: {}", request.getSection());
+        log.info("Handling basic details creation for offer type: {}", request.getOfferType());
 
-        // Get appropriate handler from factory
-        OfferSectionHandler<?> handler = handlerFactory.getHandler(request.getSection());
+        // 1. Validate request
+        offerValidator.validateBasicDetails(request);
 
-        // Convert sectionData to specific DTO class
-        Object sectionDto = objectMapper.convertValue(
-                request.getSectionData(),
-                handler.getSectionDataClass()
-        );
+        // 2. Generate offer ID
+        String offerId = offerBuilderUtil.generateOfferId(request.getOfferType().toString(), UUID.randomUUID().toString());
 
-        // Invoke create operation with type-safe handler
-        return invokeCreate(handler, request, sectionDto, user);
+        // 3. Determine offer code
+        String offerCode = determineOfferCode(request,offerId);
+
+        // 4. Save/reuse media assets and get references
+        MediaResponse mediaWithIds = null;
+        if (!ObjectUtils.isEmpty(request.getMedia())) {
+            mediaWithIds = mediaAssetService.saveOrReuseMediaAssets(
+                    request.getEntityCode(),
+                    request.getMedia(),
+                    user
+            );
+            log.info("Processed media assets for offer");
+        }
+
+        // 5. Build offer with media references
+        Offer offer = offerBuilderUtil.buildOffer(request, mediaWithIds, user, offerId, offerCode);
+
+        // 5. Save offer to database
+        offerDao.save(offer);
+
+
+
+
+        // 7. Build response
+        return offerBuilderUtil.buildBasicDetailsResponse(offer);
     }
 
-    @SuppressWarnings("unchecked")
-    private <T> SaveOfferDraftResponse invokeCreate(
-            OfferSectionHandler<T> handler,
-            OfferRequest request,
-            Object sectionDto,
-            String user) throws JsonProcessingException {
+    private String determineOfferCode(BasicDetailsRequest request, String offerId) {
+        String offerCode;
 
-        return handler.handleCreate(request, (T) sectionDto, user);
+        if (request instanceof PromoBasicDetailsRequest) {
+             PromoBasicDetailsRequest promoRequest = (PromoBasicDetailsRequest) request;
+            offerCode = promoRequest.getOfferCode();
+
+            if (!StringUtils.hasText(offerCode)) {
+                throw new BusinessException(
+                        OfferErrorCode.BASIC_DETAILS_MISSING_CODE.code(),
+                        "Offer code is required for PROMO offers",
+                        "Please provide a valid offer code"
+                );
+
+            }
+
+            log.debug("Using user-provided PROMO code: {}", offerCode);
+
+        } else if (request instanceof InstantDiscountBasicDetailsRequest) {
+            // For INSTANT_DISCOUNT: Generate system code
+            offerCode = UUID.randomUUID().toString();
+
+            if (!StringUtils.hasText(offerCode)) {
+                throw new BusinessException(
+                        OfferErrorCode.OFFER_CODE_GENERATION_FAILED.code(),
+                        "Failed to generate offer code for INSTANT_DISCOUNT",
+                        "Unable to generate offer code. Please try again."
+                );
+            }
+
+            log.debug("Generated INSTANT_DISCOUNT code: {}", offerCode);
+
+        } else {
+            throw new IllegalArgumentException("Unsupported offer type: " + request.getOfferType());
+        }
+
+        return offerCode;
     }
-
-
 }

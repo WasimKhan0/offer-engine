@@ -1,11 +1,11 @@
 package com.example.freeMock.OfferEngine.service;
 
-import com.example.freeMock.OfferEngine.DTO.request.BasicDetailsSectionData;
-import com.example.freeMock.OfferEngine.DTO.request.CreateBasicDetailsRequest;
 import com.example.freeMock.OfferEngine.DTO.request.OfferRules.OfferRulesSectionData;
 import com.example.freeMock.OfferEngine.DTO.request.OfferRules.RuleRequest;
-import com.example.freeMock.OfferEngine.DTO.request.PaymentOptionsSectionData;
-import com.example.freeMock.OfferEngine.DTO.request.mediaAssetRequest.MediaSectionData;
+import com.example.freeMock.OfferEngine.DTO.request.basicDetails.BasicDetailsRequest;
+import com.example.freeMock.OfferEngine.DTO.request.basicDetails.PromoBasicDetailsRequest;
+import com.example.freeMock.OfferEngine.DTO.request.mediaAssetRequest.MediaResponse;
+import com.example.freeMock.OfferEngine.DTO.request.paymentOptions.PaymentOptionsSectionData;
 import com.example.freeMock.OfferEngine.DTO.response.SaveOfferDraftResponse;
 import com.example.freeMock.OfferEngine.Entity.Offer;
 import com.example.freeMock.OfferEngine.Entity.OfferPaymentCondition;
@@ -15,14 +15,15 @@ import com.example.freeMock.OfferEngine.Enums.OfferStatus;
 import com.example.freeMock.OfferEngine.model.OfferMetadata;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.stereotype.Component;
 import com.google.common.hash.Hashing;
-
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 
+@Slf4j
 @Component
 public class OfferBuilderUtil {
     private final ObjectMapper objectMapper;
@@ -31,38 +32,67 @@ public class OfferBuilderUtil {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * Builds offer entity with complete metadata including media references
+     *
+     * @param request           The basic details request
+     * @param mediaDataWithIds  Media data with generated media IDs
+     * @param user              User creating the offer
+     * @param offerId           Generated offer ID
+     * @param offerCode         Offer code (user-provided or system-generated)
+     * @return Constructed Offer entity
+     * @throws JsonProcessingException if metadata serialization fails
+     */
+    public Offer buildOffer(
+            BasicDetailsRequest request,
+            MediaResponse mediaDataWithIds,
+            String user,
+            String offerId,
+            String offerCode) throws JsonProcessingException {
 
-    public Offer buildOrUpdateOffer(Offer existingOffer, CreateBasicDetailsRequest request, BasicDetailsSectionData details, String user, String offerCode) throws JsonProcessingException {
-        Offer offer = existingOffer;
+        // Build metadata with media IDs
+        OfferMetadata metadata = buildMetadata(request, mediaDataWithIds);
+        String metadataJson = objectMapper.writeValueAsString(metadata);
 
-        if (offer == null) {
-            offer = Offer.builder()
-                    .offerId(offerCode)
-                     .type(request.getOfferType())
-                    .status(OfferStatus.DRAFT)
-                    .build();
-        }
-        offer.setOwnerEntity(details.getOwnerEntity());
-        offer.setTitle(details.getOfferTitle());
-        offer.setCode(details.getOfferCode());
-        offer.setUpdatedBy(user);
-        offer.setCreatedBy(user);
+        log.debug("Built offer metadata - offerId: {}, metadata length: {}", offerId, metadataJson.length());
 
-
-        OfferMetadata metadata = new OfferMetadata();
-        metadata.setDescription(details.getOfferDescription());
-        metadata.setTermsAndConditions(details.getTermsAndConditions());
-
-        if (details.getMedia() != null) {
-            MediaSectionData mediaMetadata = new MediaSectionData();
-            mediaMetadata.setLogo(details.getMedia().getLogo());
-            mediaMetadata.setBanners(details.getMedia().getBanners());
-            metadata.setMedia(mediaMetadata);
-        }
-
-        offer.setMetadata(objectMapper.writeValueAsString(metadata));
-        return offer;
+        // Build and return offer entity
+        return Offer.builder()
+                .offerId(offerId)
+                .title(request.getOfferTitle())
+                .type(request.getOfferType())
+                .code(offerCode)
+                .status(OfferStatus.DRAFT)
+                .ownerEntity(request.getEntityCode())
+                .metadata(metadataJson)
+                .startTime(request.getStartDate())
+                .endTime(request.getEndDate())
+                .build();
     }
+
+    /**
+     * Builds offer metadata from request
+     */
+    private OfferMetadata buildMetadata(BasicDetailsRequest request, MediaResponse mediaDataWithIds) {
+        OfferMetadata metadata = new OfferMetadata();
+        metadata.setDescription(request.getOfferDescription());
+        metadata.setTermsAndConditions(request.getTermsAndConditions());
+
+        // Set media if present
+        if (request.getMedia() != null) {
+            metadata.setMedia(request.getMedia());
+        }
+
+        // Set offer code in metadata for PROMO (for easy retrieval)
+        if (request instanceof PromoBasicDetailsRequest) {
+            PromoBasicDetailsRequest promoRequest = (PromoBasicDetailsRequest) request;
+//            metadata.setOfferCode(promoRequest.getOfferCode());
+        }
+
+        return metadata;
+    }
+
+
     public SaveOfferDraftResponse buildBasicDetailsResponse(Offer offer) {
         SaveOfferDraftResponse.Stepper stepper = SaveOfferDraftResponse.Stepper.builder()
                 .basicDetails("COMPLETED")
@@ -75,22 +105,6 @@ public class OfferBuilderUtil {
                 .sectionSaved(OfferSection.BASIC_DETAILS.toString())
                 .status(offer.getStatus().name())
                 .stepper(stepper)
-                .error(null)
-                .build();
-    }
-    public SaveOfferDraftResponse buildPaymentOptionsResponse(String offerId) {
-        SaveOfferDraftResponse.Stepper stepper = SaveOfferDraftResponse.Stepper.builder()
-                .basicDetails("COMPLETED")
-                .paymentOptions("COMPLETED")
-                .offerRules("PENDING")
-                .build();
-
-        return SaveOfferDraftResponse.builder()
-                .offerId(offerId)
-                .sectionSaved("PAYMENT_OPTIONS")
-                .status(OfferStatus.DRAFT.name())
-                .stepper(stepper)
-                .savedAt(Instant.now())
                 .error(null)
                 .build();
     }
@@ -139,7 +153,7 @@ public class OfferBuilderUtil {
                     OfferRule.builder()
                             .offerId(offerId)
                             .type(rule.getRuleType())
-                             .value(ruleValueJson)
+                            .value(ruleValueJson)
                             .build()
             );
         }
@@ -147,27 +161,9 @@ public class OfferBuilderUtil {
         return entities;
     }
 
-    public static SaveOfferDraftResponse offerRulesResponse(String offerId) {
 
-        SaveOfferDraftResponse.Stepper stepper =
-                SaveOfferDraftResponse.Stepper.builder()
-                        .basicDetails("COMPLETED")
-                        .paymentOptions("COMPLETED")
-                        .offerRules("COMPLETED")
-                        .build();
-
-        return SaveOfferDraftResponse.builder()
-                .offerId(offerId)
-                .sectionSaved("OFFER_RULES")
-                .status(OfferStatus.DRAFT.name())
-                .stepper(stepper)
-                .savedAt(Instant.now())
-                .error(null)
-                .build();
-    }
-
-    public String generateOfferCode(String offerType, String offerIdentifier){
-       return generateId(offerType,offerIdentifier);
+    public String generateOfferId(String offerType, String offerIdentifier) {
+        return generateId(offerType, offerIdentifier);
 
     }
 
@@ -175,7 +171,7 @@ public class OfferBuilderUtil {
         return generateUniqueId(type, identifier);
     }
 
-    public  String generateUniqueId(String type, String identifier){
+    public String generateUniqueId(String type, String identifier) {
         String entity = type.substring(0, 3);
         String codeHash = Hashing.sha256().hashString(System.currentTimeMillis() + identifier, StandardCharsets.UTF_8).toString();
         return entity + codeHash.substring(0, 10);
